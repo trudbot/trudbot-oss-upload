@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OSS 多文件上传工具</title>
+    <script src="https://gosspublic.alicdn.com/aliyun-oss-sdk-6.18.0.min.js"></script>
+    <style>
+      :root{
+        --bg:#0f172a;--card:#111827;--muted:#94a3b8;--text:#e5e7eb;--accent:#22d3ee;--ok:#22c55e;--err:#ef4444;
+      }
+      *{box-sizing:border-box}
+      body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;background:var(--bg);color:var(--text)}
+      .wrap{max-width:1100px;margin:auto;padding:24px}
+      .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+      .row{display:flex;gap:12px;flex-wrap:wrap}
+      .col{flex:1 1 260px;min-width:220px}
+      label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px 2px}
+      input[type="text"], input[type="password"], input[type="number"], textarea {width:100%;padding:10px 12px;border-radius:12px;border:1px solid #334155;background:#0b1220;color:var(--text)}
+      input[type="checkbox"]{transform:scale(1.1)}
+      button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;background:#0ea5e9;color:white;font-weight:600}
+      button.secondary{background:#334155}
+      button.ghost{background:transparent;border:1px dashed #475569;color:#cbd5e1}
+      button:disabled{opacity:.5;cursor:not-allowed}
+      .actions{display:flex;gap:10px;flex-wrap:wrap}
+      .hint{font-size:12px;color:var(--muted)}
+      .drop{border:2px dashed #334155;border-radius:16px;padding:24px;text-align:center}
+      .drop.drag{border-color:var(--accent);background:rgba(34,211,238,.06)}
+      .list{width:100%;border-collapse:separate;border-spacing:0 10px}
+      .list th{font-weight:600;color:#cbd5e1;text-align:left;font-size:12px}
+      .list td{background:#0b1220;border:1px solid #1f2937;border-left:0;border-right:0;padding:12px 10px}
+      .list tr td:first-child{border-radius:12px 0 0 12px;border-left:1px solid #1f2937}
+      .list tr td:last-child{border-radius:0 12px 12px 0;border-right:1px solid #1f2937}
+      .tag{display:inline-flex;align-items:center;gap:6px;border:1px solid #334155;border-radius:999px;padding:3px 8px;font-size:12px;color:#cbd5e1}
+      .progress{height:8px;background:#0b1220;border-radius:999px;border:1px solid #1f2937;overflow:hidden}
+      .bar{height:100%;background:linear-gradient(90deg,#22d3ee,#818cf8)}
+      .status.ok{color:var(--ok)}
+      .status.err{color:var(--err)}
+      .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace}
+      .linkbox{display:flex;gap:6px}
+      .linkbox input{flex:1}
+      .right{margin-left:auto}
+      .pill{border:1px solid #334155;border-radius:12px;padding:6px 10px;display:inline-flex;align-items:center;gap:8px}
+      .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+      @media (max-width: 900px){.grid2{grid-template-columns:1fr}}
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1 style="margin:0 0 8px">你是trudbot吗你就来用， 不怕我把你key偷了吗</h1>
+      <div class="hint">⚠️ 演示用途：在浏览器里存放 AK/SK 存在风险，强烈建议生产使用 <a href="https://help.aliyun.com/zh/oss/developer-reference/ram-temporary-authorization" target="_blank" style="color:#7dd3fc">STS 临时凭证</a>。</div>
+
+      <div class="card">
+        <div class="row">
+          <div class="col">
+            <label>Region（例如：oss-cn-hangzhou）</label>
+            <input id="region" placeholder="oss-cn-hangzhou" />
+          </div>
+          <div class="col">
+            <label>Bucket</label>
+            <input id="bucket" placeholder="examplebucket" />
+          </div>
+          <div class="col">
+            <label>自定义域名（可选，生成链接用，如 cdn.example.com）</label>
+            <input id="domain" placeholder="cdn.example.com" />
+          </div>
+          <div class="col">
+            <label>使用 V4 签名</label>
+            <div class="pill"><input id="v4" type="checkbox" /> <span class="hint">大部分地域已支持</span></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label>AccessKeyId</label>
+            <input id="ak" placeholder="LTAI5t..." />
+          </div>
+          <div class="col">
+            <label>AccessKeySecret</label>
+            <input id="sk" type="password" placeholder="your secret" />
+          </div>
+          <div class="col">
+            <label>STS Token（可选）</label>
+            <input id="token" placeholder="security token" />
+          </div>
+          <div class="col">
+            <label>保存到 localStorage</label>
+            <div class="actions">
+              <button id="saveConf" class="secondary">保存配置</button>
+              <button id="clearConf" class="ghost">清空配置</button>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label>对象 Key 前缀（例如：uploads/）</label>
+            <input id="prefix" placeholder="uploads/" />
+          </div>
+          <div class="col">
+            <label>在前缀后追加日期路径</label>
+            <div class="pill"><input id="useDatePath" type="checkbox" checked /> <span class="hint">/YYYY/MM/DD/</span></div>
+          </div>
+          <div class="col">
+            <label>文件名策略</label>
+            <select id="nameStrategy" style="width:100%;padding:10px;border-radius:12px;border:1px solid #334155;background:#0b1220;color:var(--text)">
+              <option value="keep">保持原始文件名</option>
+              <option value="timestamp">时间戳_原始文件名</option>
+              <option value="uuid">UUID_原始后缀</option>
+            </select>
+          </div>
+          <div class="col">
+            <label>并发数</label>
+            <input id="concurrency" type="number" min="1" max="8" value="3" />
+          </div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label>链接类型</label>
+            <div class="pill"><input id="useSignedUrl" type="checkbox" />  <span>生成临时签名链接</span></div>
+          </div>
+          <div class="col">
+            <label>签名有效期（秒）</label>
+            <input id="expires" type="number" min="60" value="3600" />
+          </div>
+          <div class="col">
+            <label>Part 大小（MB, 多段上传）</label>
+            <input id="partSizeMB" type="number" min="1" value="2" />
+          </div>
+          <div class="col">
+            <label>阈值（MB, ≥则使用多段）</label>
+            <input id="mpuThresholdMB" type="number" min="1" value="8" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="col" style="min-width:280px">
+            <label>选择文件（支持多选）</label>
+            <input id="file" type="file" multiple />
+          </div>
+          <div class="col" style="min-width:280px">
+            <label>拖拽到下方区域也可添加</label>
+            <div id="drop" class="drop">将文件拖到这里</div>
+          </div>
+          <div class="col right">
+            <label>&nbsp;</label>
+            <div class="actions">
+              <button id="upload" title="上传所选文件">上传</button>
+              <button id="resetList" class="secondary">清空列表</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="align-items:center">
+          <div class="col"><strong>上传结果</strong></div>
+          <div class="col right actions">
+            <button id="copyAll" class="ghost">复制所有链接</button>
+          </div>
+        </div>
+        <table class="list" id="resultTable" style="width:100%">
+          <thead>
+            <tr>
+              <th style="width:28%">文件</th>
+              <th style="width:10%">大小</th>
+              <th style="width:18%">对象 Key</th>
+              <th style="width:20%">进度 / 状态</th>
+              <th>链接</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      // ===== 工具函数 =====
+      const $ = (s) => document.querySelector(s);
+      const $$ = (s) => Array.from(document.querySelectorAll(s));
+      const fmtBytes = (n) => {
+        if (n === 0) return '0 B';
+        const k = 1024, units = ['B','KB','MB','GB','TB'];
+        const i = Math.floor(Math.log(n) / Math.log(k));
+        return (n / Math.pow(k, i)).toFixed(2) + ' ' + units[i];
+      };
+      const uuid = () => ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+        (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
+      );
+      const pad = (n) => String(n).padStart(2,'0');
+      const datePath = () => {
+        const d = new Date();
+        return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}/`;
+      };
+      const copy = async (text) => {
+        try { await navigator.clipboard.writeText(text); return true; } catch(e) {
+          // 兜底
+          const ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); return true;
+        }
+      };
+
+      // ===== 配置存取 =====
+      const CONF_KEY = 'ossUploaderConf.v1';
+      const defaultConf = { region:'', bucket:'', domain:'', v4:true, ak:'', sk:'', token:'', prefix:'uploads/', useDatePath:true, nameStrategy:'timestamp', concurrency:3, useSignedUrl:false, expires:3600, partSizeMB:2, mpuThresholdMB:8 };
+      function loadConf(){
+        try{ return Object.assign({}, defaultConf, JSON.parse(localStorage.getItem(CONF_KEY)||'{}')); }catch(e){ return {...defaultConf}; }
+      }
+      function saveConf(conf){ localStorage.setItem(CONF_KEY, JSON.stringify(conf)); }
+      function readForm(){
+        return {
+          region: $('#region').value.trim(), bucket: $('#bucket').value.trim(), domain: $('#domain').value.trim(), v4: $('#v4').checked,
+          ak: $('#ak').value.trim(), sk: $('#sk').value.trim(), token: $('#token').value.trim(),
+          prefix: $('#prefix').value, useDatePath: $('#useDatePath').checked, nameStrategy: $('#nameStrategy').value,
+          concurrency: Math.max(1, Math.min(8, parseInt($('#concurrency').value||'3'))),
+          useSignedUrl: $('#useSignedUrl').checked, expires: Math.max(60, parseInt($('#expires').value||'3600')),
+          partSizeMB: Math.max(1, parseInt($('#partSizeMB').value||'2')), mpuThresholdMB: Math.max(1, parseInt($('#mpuThresholdMB').value||'8'))
+        };
+      }
+      function writeForm(conf){
+        $('#region').value = conf.region; $('#bucket').value = conf.bucket; $('#domain').value = conf.domain; $('#v4').checked = conf.v4;
+        $('#ak').value = conf.ak; $('#sk').value = conf.sk; $('#token').value = conf.token; $('#prefix').value = conf.prefix;
+        $('#useDatePath').checked = conf.useDatePath; $('#nameStrategy').value = conf.nameStrategy; $('#concurrency').value = conf.concurrency;
+        $('#useSignedUrl').checked = conf.useSignedUrl; $('#expires').value = conf.expires; $('#partSizeMB').value = conf.partSizeMB; $('#mpuThresholdMB').value = conf.mpuThresholdMB;
+      }
+
+      // ===== OSS Client =====
+      function createClient(conf){
+        if(!conf.region || !conf.bucket || !conf.ak || !conf.sk){ throw new Error('请先填写 Region、Bucket、AK、SK'); }
+        const base = {
+          region: conf.region,
+          bucket: conf.bucket,
+          accessKeyId: conf.ak,
+          accessKeySecret: conf.sk,
+          secure: true,
+          timeout: 60000,
+          authorizationV4: !!conf.v4,
+        };
+        if(conf.token) base.stsToken = conf.token; // 可选 STS
+        return new OSS(base);
+      }
+
+      // ===== 链接生成 =====
+      function buildPublicUrl(conf, key){
+        const host = conf.domain ? conf.domain.replace(/^https?:\/\//,'') : `${conf.bucket}.${conf.region}.aliyuncs.com`;
+        return `https://${host}/${encodeURI(key)}`;
+      }
+
+      async function buildSignedUrl(client, conf, key){
+        return client.signatureUrl(key, { expires: conf.expires });
+      }
+
+      function computeObjectKey(conf, file){
+        const prefix = conf.prefix ? (conf.prefix.endsWith('/') ? conf.prefix : conf.prefix + '/') : '';
+        const dateSeg = conf.useDatePath ? datePath() : '';
+        const dot = file.name.lastIndexOf('.');
+        const ext = dot > -1 ? file.name.slice(dot) : '';
+        let base;
+        if(conf.nameStrategy === 'keep') base = file.name;
+        else if(conf.nameStrategy === 'uuid') base = uuid() + ext;
+        else base = Date.now() + '_' + file.name.replace(/\s+/g,'_');
+        return prefix + dateSeg + base;
+      }
+
+      // ===== 任务队列（并发控制） =====
+      async function runPool(concurrency, tasks){
+        const ret = []; let i = 0; const running = new Set();
+        return new Promise((resolve) => {
+          const runNext = () => {
+            if(i >= tasks.length && running.size === 0) return resolve(Promise.all(ret));
+            while(running.size < concurrency && i < tasks.length){
+              const idx = i++; const p = tasks[idx](); running.add(p);
+              p.finally(()=>{ running.delete(p); runNext(); }); ret.push(p);
+            }
+          }; runNext();
+        });
+      }
+
+      // ===== UI：文件表格行 =====
+      function addRow(file){
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="mono">${file.name}</td>
+          <td>${fmtBytes(file.size)}</td>
+          <td class="mono key"></td>
+          <td>
+            <div class="progress"><div class="bar" style="width:0%"></div></div>
+            <div class="status hint">待上传</div>
+          </td>
+          <td>
+            <div class="linkbox">
+              <input class="mono url" readonly placeholder="上传后生成" />
+              <button class="secondary copy">复制</button>
+            </div>
+          </td>`;
+        $('#tbody').appendChild(tr);
+        return tr;
+      }
+
+      function setRowProgress(tr, p){ tr.querySelector('.bar').style.width = (p*100).toFixed(2)+'%'; }
+      function setRowStatus(tr, text, ok){
+        const el = tr.querySelector('.status');
+        el.textContent = text; el.className = 'status ' + (ok === true ? 'ok' : ok === false ? 'err' : '');
+      }
+
+      // ===== 上传逻辑 =====
+      async function uploadOne(client, conf, file, tr){
+        const key = computeObjectKey(conf, file);
+        tr.querySelector('.key').textContent = key;
+        setRowStatus(tr, '开始上传...');
+
+        const partSize = conf.partSizeMB * 1024 * 1024;
+        const threshold = conf.mpuThresholdMB * 1024 * 1024;
+        const headers = { 'Content-Type': file.type || 'application/octet-stream' };
+        const meta = { filename: file.name, size: String(file.size) };
+
+        const onProgress = (p) => { setRowProgress(tr, p); };
+
+        try{
+          if(file.size >= threshold){
+            await client.multipartUpload(key, file, { partSize, parallel: Math.min(4, conf.concurrency), progress: (p)=>onProgress(p), meta, headers });
+          }else{
+            // put 无内置进度，这里用假进度条模拟至 90%，完成后补齐
+            let fake = 0; const timer = setInterval(()=>{ fake = Math.min(0.9, fake+0.05); setRowProgress(tr, fake); }, 300);
+            await client.put(key, file, { mime: headers['Content-Type'], headers, meta });
+            clearInterval(timer); onProgress(1);
+          }
+          const url = conf.useSignedUrl ? await buildSignedUrl(client, conf, key) : buildPublicUrl(conf, key);
+          tr.querySelector('.url').value = url;
+          tr.querySelector('.copy').onclick = ()=> copy(url);
+          setRowStatus(tr, '上传成功', true);
+          return { file, key, url };
+        }catch(err){
+          console.error(err);
+          setRowStatus(tr, '失败：' + (err?.message || 'Unknown'), false);
+          throw err;
+        }
+      }
+
+      // ===== 绑定事件 =====
+      let filesQueue = [];
+      function addFiles(fs){
+        for(const f of fs){ filesQueue.push(f); addRow(f); }
+      }
+
+      function initDrag(){
+        const box = $('#drop');
+        ;['dragenter','dragover'].forEach(ev=>box.addEventListener(ev, e=>{e.preventDefault(); box.classList.add('drag');}));
+        ;['dragleave','drop'].forEach(ev=>box.addEventListener(ev, e=>{e.preventDefault(); box.classList.remove('drag');}));
+        box.addEventListener('drop', e=>{ addFiles(e.dataTransfer.files); });
+      }
+
+      function gatherAllUrls(){ return $$('#tbody .url').map(i=>i.value).filter(Boolean).join('\n'); }
+
+      async function main(){
+        const conf = loadConf(); writeForm(conf);
+        initDrag();
+
+        $('#file').addEventListener('change', (e)=>{ addFiles(e.target.files); e.target.value=''; });
+        $('#resetList').addEventListener('click', ()=>{ filesQueue = []; $('#tbody').innerHTML=''; });
+
+        $('#saveConf').addEventListener('click', ()=>{ const c = readForm(); saveConf(c); alert('配置已保存到 localStorage'); });
+        $('#clearConf').addEventListener('click', ()=>{ localStorage.removeItem(CONF_KEY); alert('已清空'); });
+
+        $('#copyAll').addEventListener('click', async ()=>{
+          const text = gatherAllUrls(); if(!text){ return alert('没有可复制的链接'); }
+          await copy(text); alert('已复制全部链接');
+        });
+
+        $('#upload').addEventListener('click', async ()=>{
+          if(filesQueue.length === 0) return alert('请先选择文件');
+          const conf = readForm(); saveConf(conf);
+          let client; try{ client = createClient(conf); }catch(e){ return alert(e.message); }
+
+          const tasks = filesQueue.map((file, idx)=>() => uploadOne(client, conf, file, $$('#tbody tr')[idx]));
+          $('#upload').disabled = true; setTimeout(()=>$('#upload').textContent='上传中...',0);
+          try{
+            await runPool(conf.concurrency, tasks);
+          }finally{
+            $('#upload').disabled = false; $('#upload').textContent='上传';
+          }
+        });
+      }
+
+      main();
+    </script>
+  </body>
+</html>
